@@ -47,3 +47,31 @@ assert.throws(()=>C.checkBackup({...backup,events:[e,e]},new Set(['1-1'])));
 assert.throws(()=>C.checkBackup({...backup,events:[{...e,value:-1}]},new Set(['1-1'])));
 console.log('Verified 10 original sublists, 570 source rows, '+words.reduce((n,w)=>n+w.examples.length,0)+' bilingual examples, cloze answers, SM-2 intervals and backup format.');
 
+
+const audioRoot=path.join(__dirname,'audio');
+const audioText=fs.readFileSync(path.join(audioRoot,'index.js'),'utf8');
+const audio=JSON.parse(audioText.slice(audioText.indexOf('{'),audioText.lastIndexOf('}')+1));
+assert.deepEqual(Object.keys(audio).sort(),['female','male']);
+let clipCount=0;
+for(const [voice,groups] of Object.entries(audio)){
+  assert.equal(Object.keys(groups).length,10);
+  for(const [group,meta] of Object.entries(groups)){
+    const expected=words.filter(w=>w.group===Number(group));
+    assert.deepEqual(Object.keys(meta.clips),expected.map(w=>w.id));
+    let total=0;
+    for(const w of expected){
+      assert.equal(meta.clips[w.id].length,1+w.examples.length);
+      for(const [i,length] of meta.clips[w.id].entries()){
+        const bytes=fs.readFileSync(path.join(audioRoot,voice,w.id+'-'+i+'.mp3'));
+        assert.equal(bytes.length,length);
+        assert.ok(bytes[0]===0xff&&(bytes[1]&0xe0)===0xe0,w.id+' missing MP3 frame');
+        total+=length;
+        clipCount++;
+      }
+    }
+    assert.equal(total,meta.size);
+  }
+}
+assert.equal(clipCount,3420);
+console.log('Verified '+clipCount+' MP3 clips across both voices.');
+

@@ -116,3 +116,6 @@ dialog::backdrop{background:#101c1799}.dialog-head{position:sticky;top:0;backgro
 @media(max-width:365px){.kbd{display:none}.deck-nav{grid-template-columns:1fr 1fr}.grade-grid{grid-template-columns:repeat(2,1fr)}.word{font-size:2.25rem}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 
+
+#voice-choice{min-width:0;width:100%}
+.btn[hidden]{display:none}

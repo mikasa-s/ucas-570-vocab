@@ -1,6 +1,7 @@
 'use strict';
 (async () => {
   const C = LexCore;
+  const Voice = window.LexVoice;
   const words = window.ACADEMIC_WORDS;
   const $ = selector => document.querySelector(selector);
   const main = $('#main');
@@ -57,6 +58,7 @@
   let installing;
   let swReady = Boolean(navigator.serviceWorker?.controller);
   let busy = false;
+  let downloadingVoice = false;
   const sync = typeof BroadcastChannel === 'function' ? new BroadcastChannel('academic-vocab-v1') : null;
   const state = w => states.get(w.id) || C.blank();
   const due = () => words.filter(w => state(w).due !== null && state(w).due <= C.day()).sort((a,b) => state(a).due - state(b).due);
@@ -186,7 +188,7 @@
   }
 
   function wordAudio(w,ex) {
-    return button('speak',icon('sound')+(ex === undefined ? '美式发音' : '朗读例句'),'',
+    return button('speak',icon('sound')+(ex === undefined ? '朗读单词' : '朗读例句'),'',
       'data-id="'+esc(w.id)+'"'+(ex === undefined ? '' : ' data-example="'+ex+'"'));
   }
 
@@ -326,9 +328,13 @@
     openDialog('设置',
       '<section class="panel"><h2>界面主题</h2><label class="row"><span>显示</span><select id="theme" class="select">'+
       [['auto','跟随系统'],['light','浅色'],['dark','深色']].map(([id,label])=>'<option value="'+id+'" '+((pref.get('theme')||'auto')===id?'selected':'')+'>'+label+'</option>').join('')+'</select></label></section>'+
+      '<section class="panel"><h2>朗读声音</h2><label class="stack"><span class="muted">选择声音</span><select id="voice-choice" class="select"></select></label>'+
+      '<div class="wrap subline">'+button('voice-preview','试听','soft')+button('voice-download','下载离线音频')+'</div>'+
+      '<p id="voice-status" class="muted subline" role="status"></p></section>'+
       '<section class="panel"><h2>安装和离线</h2><p class="muted">iPhone / iPad 在 Safari 分享菜单选择「添加到主屏幕」。Android 或电脑在浏览器菜单查找「安装应用」。看到「离线包就绪」后可断网学习。</p>'+
       (installing?button('install','安装国科大-570词词卡','primary wide'):'')+'</section>'+
       '<section class="panel"><h2>学习进度备份</h2><p class="muted">当前存储 '+storageKind+'。导入只合并有效记录，重复导入不会重复计数。</p><div class="wrap subline">'+button('export','导出 JSON')+button('import','导入 JSON')+'</div></section>');
+    updateVoiceSettings();
   }
 
   function route() {
@@ -339,21 +345,53 @@
     top();
   }
 
-  function speechCancel() { window.speechSynthesis?.cancel(); }
-  function speak(text) {
-    if (!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) { toast('此浏览器没有提供语音朗读，请参照音标。'); return; }
-    const voices = speechSynthesis.getVoices().filter(v=>v.lang.replace('_','-').toLowerCase()==='en-us');
-    const voice = voices.find(v=>v.localService) || (navigator.onLine ? voices[0] : undefined);
-    if (!navigator.onLine && !voice) { toast('离线时未检测到美式英语本地语音，请参照音标。'); return; }
-    speechCancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'en-US';
-    utterance.rate = 0.9;
-    if (voice) utterance.voice = voice;
-    utterance.onerror = event => {
-      if (!['interrupted','canceled'].includes(event.error)) toast('暂时无法朗读。可在设备设置下载英语（美国）语音。');
-    };
-    speechSynthesis.speak(utterance);
+  function voiceChoice() { return pref.get('voice') || 'auto'; }
+  function speechCancel() { Voice.stop(); }
+
+  async function updateVoiceStatus() {
+    const status = $('#voice-status');
+    const save = $('[data-do="voice-download"]');
+    if (!status || !save) return;
+    const selection = voiceChoice();
+    const bytes = Voice.size(selection);
+    const voice = Voice.packKey(selection);
+    save.hidden = !bytes || location.protocol === 'file:';
+    save.disabled = downloadingVoice;
+    if (save.hidden) {
+      status.textContent = '通过网页版使用内置声音和离线下载。';
+      return;
+    }
+    save.textContent = '下载离线'+(voice==='male'?'男声':'女声')+' · '+(bytes/1024**2).toFixed(1)+' MB';
+    if (downloadingVoice) return;
+    const ready = await Voice.downloaded(selection);
+    if (!status.isConnected || voiceChoice()!==selection || downloadingVoice) return;
+    status.textContent = ready===10 ? '该声音的 10 组音频已可离线使用。' :
+      '已下载 '+ready+' / 10 组。联网时可直接听，下载后可离线听全部词和例句。';
+  }
+
+  function updateVoiceSettings() {
+    const select = $('#voice-choice');
+    if (!select) return;
+    const current = voiceChoice();
+    const options = Voice.options();
+    select.innerHTML = options.map(([value,label])=>'<option value="'+esc(value)+'">'+esc(label)+'</option>').join('');
+    select.value = options.some(([value])=>value===current) ? current : 'auto';
+    updateVoiceStatus();
+  }
+
+  async function downloadVoice() {
+    if (downloadingVoice) return;
+    const selection = voiceChoice();
+    downloadingVoice=true;
+    updateVoiceStatus();
+    try {
+      await Voice.download(selection,(done,total)=>{
+        const status=$('#voice-status');
+        if (status) status.textContent='正在下载离线音频 · '+done+' / '+total+' 组';
+      });
+      toast('这套声音的 10 组词和例句已可离线播放。');
+    } catch (error) { toast(error.message || '下载未完成，可联网后重试。'); }
+    finally { downloadingVoice=false;updateVoiceStatus(); }
   }
 
   function exportBackup() {
@@ -382,7 +420,9 @@
   const actions = {
     settings,
     install:async () => { if (installing) { await installing.prompt(); installing = null; settings(); } },
-    speak:el=>{const w=byId.get(el.dataset.id); const n=el.dataset.example; speak(n===undefined?w.us.replace('/',' or '):w.examples[Number(n)][0]);},
+    speak:el=>{const w=byId.get(el.dataset.id); Voice.play(w,(Number(el.dataset.example)+1)||0,voiceChoice(),toast);},
+    'voice-preview':()=>Voice.play(words[0],1,voiceChoice(),toast),
+    'voice-download':()=>{downloadVoice();},
     flip:()=>{revealed=!revealed;draw(); const target=main.querySelector('[data-do=flip]');if(!revealed) target?.focus({preventScroll:true});},
     prev:()=>move(-1),next:()=>move(1),
     resume:()=>{makeStudyDeck();draw();top();},
@@ -437,6 +477,7 @@
   document.addEventListener('change', async event => {
     const el=event.target;
     if (el.id==='theme') setTheme(el.value);
+    if (el.id==='voice-choice') { speechCancel();pref.set('voice',el.value);updateVoiceStatus(); }
     if (el.id==='study-group') {
       group=Number(el.value);mode='group';pref.set('mode',mode);pref.set('group',String(group));makeStudyDeck();draw();top();
     }
@@ -490,6 +531,7 @@
   },{passive:true});
   main.addEventListener('touchcancel',()=>{touchStart=null;},{passive:true});
   dialog.addEventListener('close',speechCancel);
+  Voice.onChange(updateVoiceSettings);
   window.addEventListener('hashchange',route);
   window.addEventListener('online',connection);
   window.addEventListener('offline',connection);
