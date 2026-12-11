@@ -1,1 +1,2 @@
 audio/**/*.mp3 -text
+audio/packs/**/*.bin -text

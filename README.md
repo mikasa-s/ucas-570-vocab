@@ -10,7 +10,7 @@
 - **Android / 电脑**：在 Chrome 或 Edge 打开 HTTPS 链接，在地址栏或菜单选择「安装应用 / 添加到主屏幕」。不同浏览器版本显示的名称有所不同。
 - **卡片操作**：点击显示释义，手机可在卡片上左右滑动。电脑可用 ←、→ 换词，焦点在正文时空格翻卡。
 
-词库与界面会在首次成功加载时缓存。断网后仍可翻卡、做题、查看统计和备份数据。「设置 → 朗读声音」可试听两套预生成美式语音和浏览器提供的英语语音。默认播放内置美式女声，音频不可用时尝试系统英语。每套声音包含 570 个词与 1,140 句例句。需要断网听全部内容时，在设置中下载选定声音的全部分组。音频来源见 `audio/NOTICE.md`。
+词库与界面会在首次成功加载时缓存。断网后仍可翻卡、做题、查看统计和备份数据。「设置 → 朗读声音」可试听两套美式语音和设备提供的英语语音。默认播放内置美式女声，音频不可用时尝试系统英语。每套声音包含 570 个词与 1,140 句例句。可单独下载 570 个单词，或下载整套单词和例句。整套下载也会先缓存单词。中途断网后，重新点击下载即可继续。音频来源见 `audio/NOTICE.md`。
 
 ## 复习与迁移
 
@@ -33,7 +33,7 @@
 
 - `words.js` 独立保存词库。每条 `word` 和 `original` 对应 PDF 的原词形和中文释义；`us`、`ipa`、`zh`、`en`、`examples`、`collocations`、`contrast`、`forms`、`memory` 是扩充内容。
 - `id` 格式为「组号-组内序号」，用于匹配历史进度。保留已有 ID；调整例句时一并修改相应 `cloze` 的句子片段、译文和接受答案。发布更新时修改 `sw.js` 的版本号，关闭旧页面后重新打开以激活新缓存。
-- 可用 `node verify.cjs` 自检词库结构、原词序和复习间隔。应用运行时只用浏览器内置接口，无需安装依赖。
+- 可用 `node verify.cjs` 自检词库结构、复习间隔和全部语音。更新原始音频及 `audio/index.js` 后，用 `node verify.cjs --build-audio-packs` 重新生成离线分组。应用运行时只用浏览器内置接口，无需安装依赖。
 - 发音参考 [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict)，转换为美式 IPA，部分多词性词单独标注读音。版权与许可见 `CMUDICT-LICENSE.txt`。原词表与中文原释义来自用户 PDF，补充的英文释义、例句与用法提示为本词库编写。
 - 复习算法参考 [SuperMemo SM-2](https://super-memory.org/english/ol/sm2.htm)。缓存和安装参考 [PWA 安装文档](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)。
 

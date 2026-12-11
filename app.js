@@ -329,7 +329,7 @@
       '<section class="panel"><h2>界面主题</h2><label class="row"><span>显示</span><select id="theme" class="select">'+
       [['auto','跟随系统'],['light','浅色'],['dark','深色']].map(([id,label])=>'<option value="'+id+'" '+((pref.get('theme')||'auto')===id?'selected':'')+'>'+label+'</option>').join('')+'</select></label></section>'+
       '<section class="panel"><h2>朗读声音</h2><label class="stack"><span class="muted">选择声音</span><select id="voice-choice" class="select"></select></label>'+
-      '<div class="wrap subline">'+button('voice-preview','试听','soft')+button('voice-download','下载离线音频')+'</div>'+
+      '<div class="wrap subline">'+button('voice-preview','试听','soft')+button('voice-download-words','下载单词')+button('voice-download','下载单词和例句')+'</div>'+
       '<p id="voice-status" class="muted subline" role="status"></p></section>'+
       '<section class="panel"><h2>安装和离线</h2><p class="muted">iPhone / iPad 在 Safari 分享菜单选择「添加到主屏幕」。Android 或电脑在浏览器菜单查找「安装应用」。看到「离线包就绪」后可断网学习。</p>'+
       (installing?button('install','安装国科大-570词词卡','primary wide'):'')+'</section>'+
@@ -348,25 +348,43 @@
   function voiceChoice() { return pref.get('voice') || 'auto'; }
   function speechCancel() { Voice.stop(); }
 
+  function voiceProgress({words,examples,groups}) {
+    if (words===groups && examples===groups) return '单词和例句均可离线朗读。';
+    const wordStatus = words===groups ? '单词已可离线朗读' : '单词 '+words+'/'+groups+' 组';
+    return wordStatus+' · 例句 '+examples+'/'+groups+' 组';
+  }
+
   async function updateVoiceStatus() {
     const status = $('#voice-status');
+    const wordPack = $('[data-do="voice-download-words"]');
     const save = $('[data-do="voice-download"]');
-    if (!status || !save) return;
+    const select = $('#voice-choice');
+    if (!status || !wordPack || !save || !select) return;
     const selection = voiceChoice();
     const bytes = Voice.size(selection);
-    const voice = Voice.packKey(selection);
-    save.hidden = !bytes || location.protocol === 'file:';
-    save.disabled = downloadingVoice;
+    wordPack.hidden = save.hidden = !bytes || location.protocol === 'file:';
+    select.disabled = wordPack.disabled = save.disabled = downloadingVoice;
     if (save.hidden) {
-      status.textContent = '通过网页版使用内置声音和离线下载。';
+      status.textContent = '本地页面可直接播放随项目保存的语音。';
       return;
     }
-    save.textContent = '下载离线'+(voice==='male'?'男声':'女声')+' · '+(bytes/1024**2).toFixed(1)+' MB';
-    if (downloadingVoice) return;
-    const ready = await Voice.downloaded(selection);
+    const mb = amount=>(amount/1024**2).toFixed(1)+' MB';
+    wordPack.textContent = '下载单词 · '+mb(Voice.size(selection,true));
+    save.textContent = '下载单词和例句 · '+mb(bytes);
+    if (downloadingVoice) {
+      status.textContent = '正在下载离线音频…';
+      return;
+    }
+    const ready = await Voice.downloaded(selection).catch(()=>null);
     if (!status.isConnected || voiceChoice()!==selection || downloadingVoice) return;
-    status.textContent = ready===10 ? '该声音的 10 组音频已可离线使用。' :
-      '已下载 '+ready+' / 10 组。联网时可直接听，下载后可离线听全部词和例句。';
+    if (!ready) {
+      wordPack.disabled = save.disabled = true;
+      status.textContent = '当前浏览器无法保存离线音频，联网时仍可试听。';
+      return;
+    }
+    wordPack.disabled = ready.words===ready.groups;
+    save.disabled = wordPack.disabled && ready.examples===ready.groups;
+    status.textContent = voiceProgress(ready);
   }
 
   function updateVoiceSettings() {
@@ -379,17 +397,17 @@
     updateVoiceStatus();
   }
 
-  async function downloadVoice() {
+  async function downloadVoice(wordsOnly) {
     if (downloadingVoice) return;
     const selection = voiceChoice();
     downloadingVoice=true;
     updateVoiceStatus();
     try {
-      await Voice.download(selection,(done,total)=>{
+      await Voice.download(selection,wordsOnly,ready=>{
         const status=$('#voice-status');
-        if (status) status.textContent='正在下载离线音频 · '+done+' / '+total+' 组';
+        if (status) status.textContent='正在下载 · '+voiceProgress(ready);
       });
-      toast('这套声音的 10 组词和例句已可离线播放。');
+      toast(wordsOnly ? '570 个单词已可离线朗读。' : '单词和例句均可离线朗读。');
     } catch (error) { toast(error.message || '下载未完成，可联网后重试。'); }
     finally { downloadingVoice=false;updateVoiceStatus(); }
   }
@@ -422,7 +440,8 @@
     install:async () => { if (installing) { await installing.prompt(); installing = null; settings(); } },
     speak:el=>{const w=byId.get(el.dataset.id); Voice.play(w,(Number(el.dataset.example)+1)||0,voiceChoice(),toast);},
     'voice-preview':()=>Voice.play(words[0],1,voiceChoice(),toast),
-    'voice-download':()=>{downloadVoice();},
+    'voice-download-words':()=>{downloadVoice(true);},
+    'voice-download':()=>{downloadVoice(false);},
     flip:()=>{revealed=!revealed;draw(); const target=main.querySelector('[data-do=flip]');if(!revealed) target?.focus({preventScroll:true});},
     prev:()=>move(-1),next:()=>move(1),
     resume:()=>{makeStudyDeck();draw();top();},

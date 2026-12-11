@@ -1,12 +1,16 @@
 'use strict';
-const revision = 'awl-v2';
+const revision = 'awl-v3';
 const prefix = 'academic-vocab/' + self.registration.scope + '/';
 const cacheName = prefix + revision;
 const voiceCache = 'ucas-vocab-voices-1/'+self.registration.scope;
 const assets = ['index.html','styles.css','app.js','core.js','voice.js','audio/index.js','words.js','manifest.webmanifest','icon-192.png','icon-512.png','icon-maskable.png'];
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets.map(item => new Request(item,{cache:'reload'})))));
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName);
+    await cache.addAll(assets.map(item=>new Request(item,{cache:'reload'})));
+    await self.skipWaiting();
+  })());
 });
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
@@ -18,15 +22,8 @@ self.addEventListener('activate', event => {
 });
 
 async function playback(request) {
-  const cache=await caches.open(voiceCache);
-  const cached=await cache.match(request.url);
-  if (!cached) {
-    const response=await fetch(request);
-    if (response.status===200 && request.destination==='audio') {
-      try { await cache.put(request.url,response.clone()); } catch (_) {}
-    }
-    return response;
-  }
+  const cached=await caches.open(voiceCache).then(cache=>cache.match(request.url)).catch(()=>null);
+  if (!cached) return fetch(request);
   const range=request.headers.get('Range');
   if (!range) return cached;
   const bytes=await cached.arrayBuffer();

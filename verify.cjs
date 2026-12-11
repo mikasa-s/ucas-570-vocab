@@ -51,27 +51,42 @@ console.log('Verified 10 original sublists, 570 source rows, '+words.reduce((n,w
 const audioRoot=path.join(__dirname,'audio');
 const audioText=fs.readFileSync(path.join(audioRoot,'index.js'),'utf8');
 const audio=JSON.parse(audioText.slice(audioText.indexOf('{'),audioText.lastIndexOf('}')+1));
+const packDir=path.join(audioRoot,'packs','v1');
+const buildPacks=process.argv.includes('--build-audio-packs');
+if (buildPacks) fs.mkdirSync(packDir,{recursive:true});
 assert.deepEqual(Object.keys(audio).sort(),['female','male']);
 let clipCount=0;
+let packCount=0;
 for(const [voice,groups] of Object.entries(audio)){
   assert.equal(Object.keys(groups).length,10);
   for(const [group,meta] of Object.entries(groups)){
     const expected=words.filter(w=>w.group===Number(group));
     assert.deepEqual(Object.keys(meta.clips),expected.map(w=>w.id));
     let total=0;
+    const parts={words:[],examples:[]};
     for(const w of expected){
       assert.equal(meta.clips[w.id].length,1+w.examples.length);
       for(const [i,length] of meta.clips[w.id].entries()){
         const bytes=fs.readFileSync(path.join(audioRoot,voice,w.id+'-'+i+'.mp3'));
         assert.equal(bytes.length,length);
         assert.ok(bytes[0]===0xff&&(bytes[1]&0xe0)===0xe0,w.id+' missing MP3 frame');
+        parts[i===0?'words':'examples'].push(bytes);
         total+=length;
         clipCount++;
       }
     }
     assert.equal(total,meta.size);
+    for (const [type,clips] of Object.entries(parts)) {
+      const name=voice+'-'+group+'-'+type+'.bin';
+      const target=path.join(packDir,name);
+      const packed=Buffer.concat(clips);
+      if (buildPacks) fs.writeFileSync(target,packed);
+      assert.ok(fs.readFileSync(target).equals(packed),name+' differs from its source clips');
+      packCount++;
+    }
   }
 }
 assert.equal(clipCount,3420);
-console.log('Verified '+clipCount+' MP3 clips across both voices.');
+assert.equal(packCount,40);
+console.log('Verified '+clipCount+' MP3 clips and '+packCount+' offline audio packs across both voices.');
 
